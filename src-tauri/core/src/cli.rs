@@ -36,10 +36,19 @@ pub trait Runner: Send + Sync {
     }
 }
 
+/// O AppRun do AppImage exporta as bibliotecas e o Python de dentro dele, e o docker herdaria tudo: o CLI e os helpers
+/// dele têm que ver os do sistema. A WebView precisa dessas variáveis, então elas saem só de quem o app lança
+pub fn appimage_env() -> &'static [&'static str] {
+    if std::env::var_os("APPIMAGE").is_some() { &["LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH"] } else { &[] }
+}
+
 /// tokio::process::Command do CLI, sem janela de console no Windows e morto se o handle cair
 pub fn command(cli: &[String], args: &[String]) -> tokio::process::Command {
     let mut c = tokio::process::Command::new(&cli[0]);
     c.args(&cli[1..]).args(args).stdin(Stdio::null()).kill_on_drop(true);
+    for v in appimage_env() {
+        c.env_remove(v);
+    }
     #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem isso cada consulta pisca um console
     c
@@ -107,7 +116,7 @@ impl Ctx {
                     self.lang,
                     "{cli} {cmd} não respondeu em {timeout}s. O daemon está travado?",
                     &[
-                        ("cli", &self.cli[0]),
+                        ("cli", self.bin()),
                         ("cmd", args.first().map_or("", |s| s)),
                         ("timeout", &timeout.as_secs().to_string()),
                     ],
@@ -120,10 +129,38 @@ impl Ctx {
         }
     }
 
+    /// o docker de dentro do WSL, pelo Windows: wsl.exe -e docker ...
+    pub fn wsl(&self) -> bool {
+        matches!(base(&self.cli[0]), "wsl" | "wsl.exe")
+    }
+
+    /// o CLI de verdade (para as mensagens e para saber se é podman): no WSL, o que vem depois do wsl.exe -e
+    pub fn bin(&self) -> &str {
+        if self.wsl() { self.cli.get(2).map_or("docker", String::as_str) } else { &self.cli[0] }
+    }
+
     /// pelo nome do binário (podman, /usr/bin/podman, podman.exe), como o podman() do Python
     pub fn podman(&self) -> bool {
-        let bin = &self.cli[0];
-        let base = bin.rsplit(['/', '\\']).next().unwrap_or(bin);
-        base.starts_with("podman")
+        base(self.bin()).starts_with("podman")
+    }
+}
+
+/// o nome do binário sem a pasta (/usr/bin/podman, C:\...\docker.exe)
+pub fn base(bin: &str) -> &str {
+    bin.rsplit(['/', '\\']).next().unwrap_or(bin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_is_docker_inside() {
+        let c = |cli: &[&str]| Ctx::new(cli.iter().map(|s| s.to_string()).collect(), Lang::Pt);
+        let w = c(&["wsl.exe", "-e", "docker", "--context", "x"]);
+        assert!(w.wsl() && !w.podman());
+        assert_eq!(w.bin(), "docker");
+        assert!(!c(&["docker"]).wsl());
+        assert!(c(&["/usr/bin/podman"]).podman());
     }
 }

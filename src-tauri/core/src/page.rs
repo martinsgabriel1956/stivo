@@ -5,8 +5,7 @@ use crate::cli::Ctx;
 /// where() do Python: (rótulo, endereço do daemon, remoto?). Quem resolve --context, DOCKER_CONTEXT e DOCKER_HOST é o
 /// próprio docker; podman e docker antigo ficam só com o nome
 pub async fn where_(ctx: &Ctx) -> (String, String, bool) {
-    let bin = &ctx.cli[0];
-    let name = bin.rsplit(['/', '\\']).next().unwrap_or(bin).to_string();
+    let name = crate::cli::base(ctx.bin()).to_string();
     if name != "docker" && name != "docker.exe" {
         let mut parts = vec![name];
         parts.extend(ctx.cli.get(2).cloned());
@@ -25,7 +24,9 @@ pub async fn where_(ctx: &Ctx) -> (String, String, bool) {
         (String::new(), String::new())
     };
     let remote = !host.is_empty() && !host.starts_with("unix://") && !host.starts_with("npipe://");
-    (if c.is_empty() { "docker".into() } else { format!("docker · {c}") }, host, remote)
+    // o unix:// de dentro do WSL é local: o WSL 2 repassa as portas para o localhost do Windows
+    let docker = if ctx.wsl() { "docker (WSL)" } else { "docker" };
+    (if c.is_empty() { docker.into() } else { format!("{docker} · {c}") }, host, remote)
 }
 
 /// html.escape do Python (quote=True)

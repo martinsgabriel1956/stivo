@@ -67,7 +67,7 @@ async fn cp_out_max(ctx: &Ctx, id: &str, path: &str, max: usize) -> Result<CpFil
             log::warn!("baixar arquivo: o docker cp passou do prazo"); // sem caminho nem container
             let secs = ACTION_TIMEOUT.as_secs().to_string();
             let msg = "{cli} {cmd} não respondeu em {timeout}s. O daemon está travado?";
-            Err(reply(500, trf(ctx.lang, msg, &[("cli", &ctx.cli[0]), ("cmd", "cp"), ("timeout", &secs)])))
+            Err(reply(500, trf(ctx.lang, msg, &[("cli", ctx.bin()), ("cmd", "cp"), ("timeout", &secs)])))
         }
         Ok(Err(e)) => Err(reply(500, e.to_string())),
         Ok(Ok(None)) => Err(reply(413, trf(ctx.lang, "{path} passa de 100 MB, o limite daqui", &[("path", path)]))),
@@ -89,7 +89,7 @@ async fn cp_out_max(ctx: &Ctx, id: &str, path: &str, max: usize) -> Result<CpFil
 /// o primeiro membro do tar: arquivo comum vira o conteúdo; o resto, o tar inteiro
 fn unpack(ctx: &Ctx, path: &str, data: Vec<u8>) -> Result<CpFile, Response> {
     let bad = || {
-        let cmd = format!("{} cp", ctx.cli[0]);
+        let cmd = format!("{} cp", ctx.bin());
         reply(500, trf(ctx.lang, "formato inesperado na saída do {cmd}", &[("cmd", &cmd)]))
     };
     let file = {
