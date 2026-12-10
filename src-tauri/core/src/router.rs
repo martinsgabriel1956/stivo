@@ -120,7 +120,7 @@ async fn get(ctx: &Ctx, req: &Request) -> Step<Response> {
         if r.code != 0 {
             return Ok(reply(500, r.stderr.trim()));
         }
-        let cmd = format!("{} info", ctx.cli[0]);
+        let cmd = format!("{} info", ctx.bin());
         return Ok(
             n::mem_total(&r.stdout).map_or_else(|| format_error(ctx, &cmd), |t| reply(200, json!({"MemTotal": t})))
         );
@@ -142,7 +142,7 @@ async fn get(ctx: &Ctx, req: &Request) -> Step<Response> {
             "/api/stats" => n::stats(&r.stdout),
             _ => serde_json::from_str(&format!("[{}]", r.stdout.lines().collect::<Vec<_>>().join(","))).ok(),
         };
-        let cmd = format!("{} {}", ctx.cli[0], full.trim_start_matches("/api/"));
+        let cmd = format!("{} {}", ctx.bin(), full.trim_start_matches("/api/"));
         return Ok(body.map_or_else(|| format_error(ctx, &cmd), |b| reply(200, b)));
     }
     if let Some(m) = caps(r"/api/(\w+)", &full)
@@ -367,7 +367,7 @@ async fn objects(ctx: &Ctx, kind: &str) -> Response {
         "volumes" => n::volumes(&items, &use_),
         _ => n::networks(&items, &use_),
     });
-    let cmd = [&[ctx.cli[0].as_str()][..], argv].concat().join(" ");
+    let cmd = [&[ctx.bin()][..], argv].concat().join(" ");
     body.map_or_else(|| format_error(ctx, &cmd), |b| reply(200, b))
 }
 

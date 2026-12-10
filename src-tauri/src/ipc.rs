@@ -241,6 +241,15 @@ pub async fn open_dir(
     stivo_core::router::compose_project(&ctx, &project, &dir)
         .await
         .map_err(|r| r.body.as_str().unwrap_or_default().to_string())?;
+    // a pasta do compose no WSL é um caminho Linux: o wslpath dá o \\wsl.localhost\<distro>\... que o Windows abre
+    let dir = if ctx.wsl() {
+        let mut w = ctx.clone();
+        w.cli = vec![ctx.cli[0].clone(), "-e".into(), "wslpath".into()];
+        let r = w.docker(&["-w", &dir], std::time::Duration::from_secs(5)).await;
+        if r.code == 0 { r.stdout.trim().to_string() } else { dir }
+    } else {
+        dir
+    };
     if !std::path::Path::new(&dir).is_dir() {
         return Err(format!("{} {dir}", say("A pasta não existe mais:", "The folder no longer exists:")));
     }

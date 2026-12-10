@@ -320,9 +320,10 @@
       <div>
         <label for="pref-cli" class="block font-medium text-fg-strong">CLI de containers</label>
         <select id="pref-cli" class="mt-1 w-full rounded bg-canvas ring-1 ring-dim px-3 py-2 coarse:py-3 text-fg-strong focus:ring-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-          <option value="">Padrão (docker, ou o DOCKER_GUI_CLI)</option>
+          <option value="">Padrão (DOCKER_GUI_CLI ou docker; no Windows sem docker.exe, o do WSL)</option>
           <option value="docker">docker</option>
           <option value="podman">podman</option>
+          <option value="wsl">docker no WSL</option>
         </select>
       </div>
       <div id="pref-context-row">
@@ -669,7 +670,8 @@
     "Os volumes não são afetados.": "Volumes are not affected.",
     "Os {0} containers estão de pé.": "All {0} containers are up.",
     "Outras imagens foram construídas sobre esta.": "Other images were built on top of this one.",
-    "Padrão (docker, ou o DOCKER_GUI_CLI)": "Default (docker, or DOCKER_GUI_CLI)",
+    "Padrão (DOCKER_GUI_CLI ou docker; no Windows sem docker.exe, o do WSL)": "Default (DOCKER_GUI_CLI or docker; on Windows without docker.exe, the one in WSL)",
+    "docker no WSL": "docker in WSL",
     "Padrão (o que o docker escolher)": "Default (whatever docker picks)",
     "Parado há {0}": "Stopped {0} ago",
     "Parando…": "Stopping…",
@@ -13263,8 +13265,9 @@ ${WIDE.matches ? "" : `
     $2("#prefs").showModal();
     sel2("cli").focus();
   }
+  var OWN_CONTEXT = (cli) => cli === "podman" || cli === "wsl";
   function prefsContext() {
-    $2("#pref-context-row").hidden = $2("#pref-cli").value === "podman";
+    $2("#pref-context-row").hidden = OWN_CONTEXT($2("#pref-cli").value);
   }
   async function savePrefs(e) {
     e.preventDefault();
@@ -13274,7 +13277,7 @@ ${WIDE.matches ? "" : `
     const auto = $2("#pref-autostart");
     const err = await T.prefs.set({
       cli: v2("cli"),
-      context: v2("cli") === "podman" ? null : v2("context"),
+      context: OWN_CONTEXT(v2("cli") ?? "") ? null : v2("context"),
       lang: v2("lang"),
       notifications: $2("#pref-notify").checked,
       autostart: auto.checked
@@ -13292,6 +13295,7 @@ ${WIDE.matches ? "" : `
     T.prefs.onOpen(() => void openPrefs());
     $2("#prefs-form").addEventListener("submit", savePrefs);
     $2("#pref-cli").addEventListener("change", prefsContext);
+    if (!navigator.userAgent.includes("Windows")) $2('#pref-cli option[value="wsl"]').remove();
   }
   Object.assign(window, {
     ackFail,
