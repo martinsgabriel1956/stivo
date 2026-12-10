@@ -116,7 +116,7 @@ impl Ctx {
                     self.lang,
                     "{cli} {cmd} não respondeu em {timeout}s. O daemon está travado?",
                     &[
-                        ("cli", &self.cli[0]),
+                        ("cli", self.bin()),
                         ("cmd", args.first().map_or("", |s| s)),
                         ("timeout", &timeout.as_secs().to_string()),
                     ],
@@ -129,10 +129,38 @@ impl Ctx {
         }
     }
 
+    /// o docker de dentro do WSL, pelo Windows: wsl.exe -e docker ...
+    pub fn wsl(&self) -> bool {
+        matches!(base(&self.cli[0]), "wsl" | "wsl.exe")
+    }
+
+    /// o CLI de verdade (para as mensagens e para saber se é podman): no WSL, o que vem depois do wsl.exe -e
+    pub fn bin(&self) -> &str {
+        if self.wsl() { self.cli.get(2).map_or("docker", String::as_str) } else { &self.cli[0] }
+    }
+
     /// pelo nome do binário (podman, /usr/bin/podman, podman.exe), como o podman() do Python
     pub fn podman(&self) -> bool {
-        let bin = &self.cli[0];
-        let base = bin.rsplit(['/', '\\']).next().unwrap_or(bin);
-        base.starts_with("podman")
+        base(self.bin()).starts_with("podman")
+    }
+}
+
+/// o nome do binário sem a pasta (/usr/bin/podman, C:\...\docker.exe)
+pub fn base(bin: &str) -> &str {
+    bin.rsplit(['/', '\\']).next().unwrap_or(bin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_is_docker_inside() {
+        let c = |cli: &[&str]| Ctx::new(cli.iter().map(|s| s.to_string()).collect(), Lang::Pt);
+        let w = c(&["wsl.exe", "-e", "docker", "--context", "x"]);
+        assert!(w.wsl() && !w.podman());
+        assert_eq!(w.bin(), "docker");
+        assert!(!c(&["docker"]).wsl());
+        assert!(c(&["/usr/bin/podman"]).podman());
     }
 }

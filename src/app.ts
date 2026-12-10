@@ -2275,15 +2275,16 @@ async function openPrefs() {
   $<HTMLDialogElement>('#prefs').showModal();
   sel('cli').focus();
 }
-// o contexto é do docker: com o podman, a linha some
-function prefsContext() { $('#pref-context-row').hidden = $<HTMLSelectElement>('#pref-cli').value === 'podman'; }
+// a lista de contextos é a do docker do sistema: com o podman ou o WSL, a linha some
+const OWN_CONTEXT = (cli: string) => cli === 'podman' || cli === 'wsl';
+function prefsContext() { $('#pref-context-row').hidden = OWN_CONTEXT($<HTMLSelectElement>('#pref-cli').value); }
 async function savePrefs(e: SubmitEvent) {
   e.preventDefault();
   const v = (k: string) => $<HTMLSelectElement>(`#pref-${k}`).value || null, go = $('#prefs-go');
   if (go.getAttribute('aria-disabled') === 'true') return;
   go.setAttribute('aria-disabled', 'true');
   const auto = $<HTMLInputElement>('#pref-autostart');
-  const err = await T.prefs!.set({cli: v('cli'), context: v('cli') === 'podman' ? null : v('context'), lang: v('lang'),
+  const err = await T.prefs!.set({cli: v('cli'), context: OWN_CONTEXT(v('cli') ?? '') ? null : v('context'), lang: v('lang'),
                                   notifications: $<HTMLInputElement>('#pref-notify').checked, autostart: auto.checked});
   go.removeAttribute('aria-disabled');
   // com erro nada mudou (nem o início automático): a caixa volta ao que o sistema tem (RF1.4)
@@ -2296,6 +2297,8 @@ if (T.prefs) {
   T.prefs.onOpen(() => void openPrefs());
   $('#prefs-form').addEventListener('submit', savePrefs);
   $('#pref-cli').addEventListener('change', prefsContext);
+  // o wsl.exe só existe no Windows
+  if (!navigator.userAgent.includes('Windows')) $('#pref-cli option[value="wsl"]').remove();
 }
 
 Object.assign(window, {

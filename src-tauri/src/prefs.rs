@@ -39,15 +39,17 @@ impl Prefs {
         self.notifications.unwrap_or(true)
     }
 
-    /// o binário e as flags globais, como o CLI do Python depois do --cli e do --context
+    /// o binário e as flags globais, como o CLI do Python depois do --cli e do --context. "wsl" é o docker da
+    /// distro padrão do WSL, pelo wsl.exe (o -e roda sem shell); é também o padrão no Windows sem docker.exe no PATH
     pub fn cli(&self, env: impl Fn(&str) -> Option<String>) -> Vec<String> {
         let bin = self
             .cli
             .clone()
             .or_else(|| env("DOCKER_GUI_CLI"))
             .filter(|c| !c.is_empty())
-            .unwrap_or_else(|| "docker".into());
-        let mut cli = vec![bin];
+            .unwrap_or_else(|| if cfg!(windows) && only_wsl(env("PATH")) { "wsl" } else { "docker" }.into());
+        // ponytail: só a distro padrão; um -d <distro> nas preferências se alguém tiver o docker em outra
+        let mut cli = if bin == "wsl" { vec!["wsl.exe".into(), "-e".into(), "docker".into()] } else { vec![bin] };
         if let Some(c) = &self.context {
             cli.extend(["--context".into(), c.clone()]);
         }
@@ -57,6 +59,12 @@ impl Prefs {
     pub fn lang(&self, env: impl Fn(&str) -> Option<String>) -> Lang {
         self.lang.as_deref().map_or_else(|| Lang::from_env(env), Lang::parse)
     }
+}
+
+/// PATH sem docker.exe e com wsl.exe: o docker só pode estar dentro do WSL
+fn only_wsl(path: Option<String>) -> bool {
+    let has = |exe: &str| std::env::split_paths(path.as_deref().unwrap_or_default()).any(|d| d.join(exe).is_file());
+    !has("docker.exe") && has("wsl.exe")
 }
 
 /// O que a tela de preferências manda (o close_hint_shown não é dela)
@@ -77,10 +85,15 @@ pub fn validate(c: &Choice, contexts: &[String], en: bool) -> Result<(), String>
     if let Some(cli) = &c.cli
         && cli != "docker"
         && cli != "podman"
+        && cli != "wsl"
     {
-        return msg("CLI inválida: use docker ou podman", "invalid CLI: use docker or podman");
+        return msg("CLI inválida: use docker, podman ou wsl", "invalid CLI: use docker, podman or wsl");
     }
     if let Some(ctx) = &c.context {
+        // a lista de contextos vem do docker do Windows; o do WSL fica no padrão dele
+        if c.cli.as_deref() == Some("wsl") {
+            return msg("com o WSL, deixe o contexto no padrão", "with WSL, leave the context on default");
+        }
         if c.cli.as_deref() == Some("podman") {
             return msg(
                 "o contexto é do docker: com o podman, deixe no padrão",
@@ -116,6 +129,24 @@ mod tests {
         assert!(p.notifications());
         let p = Prefs { cli: Some("podman".into()), context: Some("prod".into()), ..Default::default() };
         assert_eq!(p.cli(none), vec!["podman", "--context", "prod"]);
+        let p = Prefs { cli: Some("wsl".into()), ..Default::default() };
+        assert_eq!(p.cli(none), vec!["wsl.exe", "-e", "docker"]);
+    }
+
+    #[test]
+    fn only_wsl_by_path() {
+        let dir = |files: &[&str]| {
+            let d = std::env::temp_dir().join(format!("stivo-path-{}-{}", std::process::id(), files.join("+")));
+            std::fs::create_dir_all(&d).unwrap();
+            files.iter().for_each(|f| std::fs::write(d.join(f), "").unwrap());
+            d
+        };
+        let path = |ds: &[&std::path::Path]| Some(std::env::join_paths(ds).unwrap().into_string().unwrap());
+        let (wsl, docker) = (dir(&["wsl.exe"]), dir(&["docker.exe"]));
+        assert!(only_wsl(path(&[&wsl])));
+        assert!(!only_wsl(path(&[&wsl, &docker]))); // Docker Desktop instalado: fica o docker.exe
+        assert!(!only_wsl(path(&[&docker])));
+        assert!(!only_wsl(None));
     }
 
     #[test]
@@ -137,6 +168,8 @@ mod tests {
         assert!(ok(Some("docker --host=tcp://x"), None, None).is_err());
         assert!(ok(None, Some("--host=tcp://x"), None).is_err());
         assert!(ok(Some("podman"), Some("prod"), None).is_err());
+        assert!(ok(Some("wsl"), None, None).is_ok());
+        assert!(ok(Some("wsl"), Some("prod"), None).is_err());
         assert!(ok(None, None, Some("fr")).is_err());
     }
 
